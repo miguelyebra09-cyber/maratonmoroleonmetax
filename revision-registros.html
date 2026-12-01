@@ -732,83 +732,93 @@ window.addEventListener('click', function(event) {
     }
 });
 
-// Función para exportar la lista de auditoría actual a CSV / Excel
+// Función para exportar la lista de auditoría completa a CSV / Excel (1 campo faltante por celda)
 function exportAuditToCSV() {
-    if (!cachedAuditData || cachedAuditData.length === 0) {
-        alert('No hay datos disponibles para exportar.');
-        return;
-    }
+  if (!cachedAuditData || cachedAuditData.length === 0) {
+    alert('No hay datos disponibles para exportar.');
+    return;
+  }
 
-    // Encabezados del archivo
-    const headers = [
-        "Folio Oficial",
-        "Nombre Completo",
-        "CURP",
-        "Teléfono",
-        "Correo Electrónico",
-        "Distancia",
-        "Categoría",
-        "Talla Playera",
-        "% Integridad",
-        "Estatus Expediente",
-        "Campos Faltantes",
-        "Documentos Pendientes"
+  // Escapa comillas dobles y limpia saltos de línea para que Excel no rompa columnas
+  const escapeCell = (val) => {
+    if (val === null || val === undefined) return '""';
+    const str = String(val).replace(/"/g, '""').replace(/\r?\n|\r/g, ' ');
+    return `"${str}"`;
+  };
+
+  // Calcula el máximo de campos faltantes en un registro para crear columnas dinámicas
+  let maxMissingFields = 0;
+  cachedAuditData.forEach(item => {
+    const missing = Array.isArray(item.missingFields) ? item.missingFields : [];
+    if (missing.length > maxMissingFields) {
+      maxMissingFields = missing.length;
+    }
+  });
+
+  // Encabezados base + una columna por cada campo faltante
+  const headers = [
+    "Folio Oficial",
+    "Nombre Completo",
+    "CURP",
+    "Teléfono",
+    "Correo Electrónico",
+    "Distancia",
+    "Categoría",
+    "Talla Playera",
+    "% Integridad",
+    "Estatus Expediente",
+    "Documentos Pendientes"
+  ];
+
+  for (let i = 1; i <= maxMissingFields; i++) {
+    headers.push(`Campo Faltante ${i}`);
+  }
+
+  // Exporta la totalidad de cachedAuditData (los 62 registros), sin aplicar filtros de búsqueda
+  const rows = cachedAuditData.map(item => {
+    const r = item.raw || {};
+    const missing = Array.isArray(item.missingFields) ? item.missingFields : [];
+    const docs = Array.isArray(item.missingDocs) ? item.missingDocs : [];
+    const nombre = r.nombre_completo || `${r.nombre || ''} ${r.primer_apellido || ''} ${r.segundo_apellido || ''}`.trim();
+    const estatus = item.isComplete
+      ? 'COMPLETO 100%'
+      : (missing.length > 0 ? 'DATOS INCOMPLETOS' : 'DOCS PENDIENTES');
+
+    const rowCells = [
+      r.folio_oficial || '',
+      nombre,
+      r.curp || '',
+      r.telefono || '',
+      r.email || '',
+      r.distancia || '',
+      r.categoria || '',
+      r.talla_playera || '',
+      `${item.percentage ?? 0}%`,
+      estatus,
+      docs.join(' | ')
     ];
 
-    // Construcción de las filas respetando el filtro o búsqueda actual
-    const q = document.getElementById('searchAudit').value.toLowerCase();
-    const st = document.getElementById('filterStatus').value;
+    // Un campo faltante por celda
+    for (let i = 0; i < maxMissingFields; i++) {
+      rowCells.push(missing[i] || '');
+    }
 
-    const currentFiltered = cachedAuditData.filter(item => {
-        const r = item.raw;
-        const name = (r.nombre_completo || `${r.nombre || ''} ${r.primer_apellido || ''}`).toLowerCase();
-        const curp = (r.curp || '').toLowerCase();
-        const folio = (r.folio_oficial || '').toLowerCase();
-        const phone = (r.telefono || '').toLowerCase();
+    return rowCells.map(escapeCell).join(',');
+  });
 
-        const matchesQuery = name.includes(q) || curp.includes(q) || folio.includes(q) || phone.includes(q);
+  // Ensamblar CSV con BOM (\uFEFF) para forzar lectura correcta de acentos en Excel
+  const csvContent = "\uFEFF" + [headers.map(escapeCell).join(','), ...rows].join('\n');
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
 
-        let matchesStatus = true;
-        if (st === 'INCOMPLETE') matchesStatus = item.missingFields.length > 0;
-        if (st === 'DOCS_MISSING') matchesStatus = item.missingDocs.length > 0;
-        if (st === 'COMPLETE') matchesStatus = item.isComplete;
-
-        return matchesQuery && matchesStatus;
-    });
-
-    const rows = currentFiltered.map(item => {
-        const r = item.raw;
-        const nombre = r.nombre_completo || `${r.nombre || ''} ${r.primer_apellido || ''} ${r.segundo_apellido || ''}`.trim();
-        const estatus = item.isComplete ? 'COMPLETO 100%' : (item.missingFields.length > 0 ? 'DATOS INCOMPLETOS' : 'DOCS PENDIENTES');
-        
-        return [
-            `"${r.folio_oficial || ''}"`,
-            `"${nombre}"`,
-            `"${r.curp || ''}"`,
-            `"${r.telefono || ''}"`,
-            `"${r.email || ''}"`,
-            `"${r.distancia || ''}"`,
-            `"${r.categoria || ''}"`,
-            `"${r.talla_playera || ''}"`,
-            `"${item.percentage}%"`,
-            `"${estatus}"`,
-            `"${item.missingFields.join(' | ')}"`,
-            `"${item.missingDocs.join(' | ')}"`
-        ].join(',');
-    });
-
-    // Ensamblar CSV con BOM (\uFEFF) para forzar lectura correcta de acentos en Excel
-    const csvContent = "\uFEFF" + [headers.join(','), ...rows].join('\n');
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    
-    const dateStr = new Date().toISOString().slice(0, 10);
-    const link = document.createElement('a');
-    link.setAttribute('href', url);
-    link.setAttribute('download', `Auditoria_Moroleon2027_${dateStr}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+  const dateStr = new Date().toISOString().slice(0, 10);
+  const link = document.createElement('a');
+  link.setAttribute('href', url);
+  link.setAttribute('download', `Auditoria_Moroleon2027_${dateStr}.csv`);
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
 }
     
 </script>
