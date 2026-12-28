@@ -334,6 +334,26 @@
     </div>
 </div>
 
+<!-- COLA DE PENDIENTES Y CONTROL DE ENVÍO -->
+<div id="queueBar" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; background:#f8fafc; border:1px solid var(--border-color); border-radius:8px; padding:10px 14px; margin-bottom:10px;">
+    <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+        <span style="font-weight:700; font-size:0.88rem; color:var(--primary);">📬 Cola de Pendientes:</span>
+        <span class="badge badge-warning" id="queuePendingCount">0 por notificar</span>
+        <span class="badge badge-success" id="queueSentCount">0 enviados</span>
+        <button class="btn-action" id="btnToggleQueueMode" style="background-color:#0f172a;" onclick="toggleQueueMode()">
+            📋 Ver solo Cola Pendiente
+        </button>
+    </div>
+    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+        <button class="btn-action" style="background-color:#0284c7;" onclick="exportNotificationQueueCSV()">
+            📤 Exportar Cola WhatsApp CSV
+        </button>
+        <button class="btn-close" style="padding:6px 12px; font-size:0.78rem;" onclick="clearSentNotifications()">
+            Limpiar historial enviado
+        </button>
+    </div>
+</div>
+
         <div class="table-responsive">
             <table>
                 <thead>
@@ -343,11 +363,12 @@
                         <th>Nivel de Integridad</th>
                         <th>Campos Faltantes o Nulos ("X")</th>
                         <th>Documentación Obligatoria</th>
-                        <th>Acción de Notificación</th>
+                        <th>Editar Expediente</th>
+                        <th>Acción de Notificar</th>
                     </tr>
                 </thead>
                 <tbody id="auditTableBody">
-                    <tr><td colspan="6" style="text-align: center;">Ejecutando diagnóstico de integridad sobre base de datos...</td></tr>
+                    <tr><td colspan="7" style="text-align: center;">Ejecutando diagnóstico de integridad sobre base de datos...</td></tr>
                 </tbody>
             </table>
         </div>
@@ -558,7 +579,7 @@
 
     async function fetchAndAuditRegistros() {
         const tbody = document.getElementById('auditTableBody');
-        tbody.innerHTML = '<tr><td colspan="6" style="text-align: center;">Analizando registros en Supabase...</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="7" style="text-align: center;">Analizando registros en Supabase...</td></tr>';
 
         try {
             const { data, error } = await dbClient.from('corredores').select('*').order('created_at', { ascending: false });
@@ -570,7 +591,7 @@
 
         } catch (err) {
             console.error('Error al auditar:', err);
-            tbody.innerHTML = `<tr><td colspan="6" style="color:var(--danger); text-align:center;">Error de lectura: ${err.message}</td></tr>`;
+            tbody.innerHTML = `<tr><td colspan="7" style="color:var(--danger); text-align:center;">Error de lectura: ${err.message}</td></tr>`;
         }
     }
 
@@ -682,12 +703,13 @@ function isInvalidValue(val) {
         document.getElementById('audCompletos').innerText = completos;
         document.getElementById('audIncompletos').innerText = incompletos;
         document.getElementById('audDocsPendientes').innerText = docsPendientes;
+        updateQueueCounters();
     }
 
     function renderAuditTable(data) {
         const tbody = document.getElementById('auditTableBody');
         if (data.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="6" style="text-align: center;">No hay registros coincidentes.</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="7" style="text-align: center;">No hay registros coincidentes.</td></tr>';
             return;
         }
 
@@ -724,6 +746,11 @@ function isInvalidValue(val) {
             }
 
             const barColor = item.percentage === 100 ? 'var(--success)' : (item.percentage >= 70 ? 'var(--warning)' : 'var(--danger)');
+            const sentInfo = getSentNotificationInfo(r);
+            const isSent = Boolean(sentInfo);
+            const sentBadge = isSent
+                ? `<span class="badge badge-success" style="font-size:0.68rem; text-align:center;">✉️ Enviado ${sentInfo.dateLabel}</span>`
+                : `<span class="badge badge-warning" style="font-size:0.68rem; text-align:center;">⏳ En cola</span>`;
 
             return `
                 <tr>
@@ -745,10 +772,16 @@ function isInvalidValue(val) {
                     </td>
                     <td>${fieldsHtml}</td>
                     <td>${docsHtml}</td>
-                    <td style="min-width: 155px;">
+                    <td style="min-width: 145px;">
+                        <button class="btn-action" style="background-color: #0f172a; width: 100%; justify-content: center;" onclick="openManualEditModal('${r.id}')">
+                            ✏️ Editar Expediente
+                        </button>
+                    </td>
+                    <td style="min-width: 165px;">
                         <div style="display: flex; flex-direction: column; gap: 6px;">
-                            <button class="btn-action" style="background-color: #0f172a; justify-content: center;" onclick="openManualEditModal('${r.id}')">
-                                ✏️ Completar / Docs
+                            ${sentBadge}
+                            <button class="btn-action" style="background-color: ${isSent ? '#475569' : '#059669'}; justify-content: center;" onclick="toggleSentNotification('${r.id}')">
+                                ${isSent ? '↩️ Desmarcar Enviado' : '✅ Marcar Enviado'}
                             </button>
                             <button class="btn-action" style="justify-content: center;" onclick="generateNotification('${r.id}')">
                                 📲 Generar Notificación
@@ -832,7 +865,14 @@ function isInvalidValue(val) {
             if (st === 'DOCS_MISSING') matchesStatus = item.missingDocs.length > 0;
             if (st === 'COMPLETE') matchesStatus = item.isComplete;
 
-            return matchesQuery && matchesStatus;
+            let matchesQueue = true;
+            if (queueOnlyMode) {
+                const needsAttention = !item.isComplete;
+                const alreadySent = Boolean(getSentNotificationInfo(r));
+                matchesQueue = needsAttention && !alreadySent;
+            }
+
+            return matchesQuery && matchesStatus && matchesQueue;
         });
 
         renderAuditTable(filtered);
@@ -1438,6 +1478,149 @@ async function saveManualEdit() {
         btn.disabled = false;
         btn.innerText = '💾 Guardar y Actualizar Supabase';
     }
+}
+
+// ============================================================================
+// COLA DE PENDIENTES, CONTADOR Y MARCADO DE ENVIADO (PERSISTENCIA LOCAL)
+// ============================================================================
+const SENT_NOTIF_STORAGE_KEY = 'metax_moroleon2027_sent_notifications_v1';
+let queueOnlyMode = false;
+
+function loadSentNotificationsMap() {
+    try {
+        const raw = localStorage.getItem(SENT_NOTIF_STORAGE_KEY);
+        return raw ? JSON.parse(raw) : {};
+    } catch (_) {
+        return {};
+    }
+}
+
+function saveSentNotificationsMap(map) {
+    try {
+        localStorage.setItem(SENT_NOTIF_STORAGE_KEY, JSON.stringify(map));
+    } catch (_) {}
+}
+
+function getRecordNotificationKey(r) {
+    const folio = (r?.folio_oficial || '').trim().toUpperCase();
+    return folio || String(r?.id ?? '');
+}
+
+function getSentNotificationInfo(r) {
+    const key = getRecordNotificationKey(r);
+    if (!key) return null;
+    const map = loadSentNotificationsMap();
+    return map[key] || null;
+}
+
+function toggleSentNotification(id) {
+    const item = cachedAuditData.find(d => String(d.raw.id) === String(id));
+    if (!item) return;
+
+    const key = getRecordNotificationKey(item.raw);
+    const map = loadSentNotificationsMap();
+
+    if (map[key]) {
+        delete map[key];
+    } else {
+        const now = new Date();
+        map[key] = {
+            sentAt: now.toISOString(),
+            dateLabel: now.toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit' })
+        };
+    }
+
+    saveSentNotificationsMap(map);
+    updateQueueCounters();
+    filterAudit();
+}
+
+function clearSentNotifications() {
+    if (!confirm('¿Deseas limpiar el historial local de notificaciones marcadas como enviadas?')) return;
+    localStorage.removeItem(SENT_NOTIF_STORAGE_KEY);
+    updateQueueCounters();
+    filterAudit();
+}
+
+function toggleQueueMode() {
+    queueOnlyMode = !queueOnlyMode;
+    const btn = document.getElementById('btnToggleQueueMode');
+    if (btn) {
+        btn.innerText = queueOnlyMode ? '📋 Mostrar todos los registros' : '📋 Ver solo Cola Pendiente';
+        btn.style.backgroundColor = queueOnlyMode ? '#7c3aed' : '#0f172a';
+    }
+    filterAudit();
+}
+
+function updateQueueCounters() {
+    const pendingEl = document.getElementById('queuePendingCount');
+    const sentEl = document.getElementById('queueSentCount');
+    if (!pendingEl || !sentEl) return;
+
+    let pendingNotSent = 0;
+    let sentCount = 0;
+
+    (cachedAuditData || []).forEach(item => {
+        const isSent = Boolean(getSentNotificationInfo(item.raw));
+        if (isSent) sentCount++;
+        else if (!item.isComplete) pendingNotSent++;
+    });
+
+    pendingEl.innerText = `${pendingNotSent} por notificar`;
+    sentEl.innerText = `${sentCount} enviados`;
+}
+
+function buildNotificationMessageText(item) {
+    const r = item.raw || {};
+    const nombreAtleta = r.nombre || `${r.nombre_completo || 'Atleta'}`;
+    const folioOficial = r.folio_oficial || 'MM27OFF-RUN-MMO1023';
+
+    let msg = `¡Hola, ${nombreAtleta}! 👋🏃‍♂️\n\n`;
+    msg += `Te informamos sobre el estatus de tu inscripción al *Maratón Internacional IRC Moroleón 2027* (Folio: *${folioOficial}*).\n\n`;
+    if (item.missingFields.length > 0) {
+        msg += `📌 Campos pendientes: ${item.missingFields.join(', ')}.\n`;
+    }
+    if (item.missingDocs.length > 0) {
+        msg += `📄 Documentos pendientes: ${item.missingDocs.join(', ')}.\n`;
+    }
+    msg += `Portal oficial: https://maratonmoroleon.metaxpro.com/`;
+    return msg;
+}
+
+function exportNotificationQueueCSV() {
+    const queueItems = (cachedAuditData || []).filter(item => !item.isComplete && !getSentNotificationInfo(item.raw));
+    if (!queueItems.length) {
+        alert('No hay registros pendientes por notificar en la cola.');
+        return;
+    }
+
+    const escapeCell = (v) => `"${String(v ?? '').replace(/"/g, '""').replace(/\r?\n|\r/g, ' ')}"`;
+    const headers = ['folio_oficial', 'nombre_completo', 'telefono_52', 'campos_faltantes', 'documentos_pendientes', 'mensaje_whatsapp'];
+    const lines = [headers.map(escapeCell).join(',')];
+
+    for (const item of queueItems) {
+        const r = item.raw || {};
+        const digits = String(r.telefono || '').replace(/\D/g, '').slice(-10);
+        const phone52 = digits.length === 10 ? `52${digits}` : '';
+        lines.push([
+            r.folio_oficial || '',
+            r.nombre_completo || `${r.nombre || ''} ${r.primer_apellido || ''}`.trim(),
+            phone52,
+            (item.missingFields || []).join(' | '),
+            (item.missingDocs || []).join(' | '),
+            buildNotificationMessageText(item)
+        ].map(escapeCell).join(','));
+    }
+
+    const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Cola_WhatsApp_Pendientes_${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
 }
 </script>
 
