@@ -6,7 +6,352 @@
     <title>MetaX Admin - Auditoría e Integridad de Registros - Moroleón 2027</title>
     
     <!-- Carga del SDK de Supabase desde CDN -->
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2">
+// ============================================================================
+// IMPORTADOR MASIVO CSV POR FOLIO (DRY-RUN + LOTES + REPORTE)
+// ============================================================================
+const CSV_ALLOWED_FIELDS = [
+    'nombre', 'primer_apellido', 'segundo_apellido', 'nombre_completo',
+    'curp', 'fecha_nacimiento', 'edad', 'genero', 'rama',
+    'email', 'telefono', 'distancia', 'categoria', 'talla_playera',
+    'perfil_corredor', 'pais_residencia', 'estado_residencia', 'entidad_origen',
+    'tipo_sangre', 'contacto_nombre', 'contacto_telefono',
+    'alergias', 'padecimientos', 'situaciones_extra',
+    'foto_url', 'doc1_url', 'doc2_url', 'comentarios'
+];
+
+const CSV_UPPER_FIELDS = new Set([
+    'nombre', 'primer_apellido', 'segundo_apellido', 'nombre_completo',
+    'curp', 'genero', 'rama', 'distancia', 'categoria', 'talla_playera',
+    'perfil_corredor', 'pais_residencia', 'estado_residencia', 'entidad_origen',
+    'tipo_sangre', 'contacto_nombre'
+]);
+
+let csvPreparedPlan = [];
+let csvLastReportRows = [];
+
+function openCsvImportModal() {
+    csvPreparedPlan = [];
+    csvLastReportRows = [];
+    const inp = document.getElementById('csvFileInput');
+    if (inp) inp.value = '';
+    document.getElementById('csvImportSummary').style.display = 'none';
+    document.getElementById('csvProgressWrap').style.display = 'none';
+    document.getElementById('btnDownloadImportReport').style.display = 'none';
+    document.getElementById('btnApplyCsvImport').disabled = true;
+    document.getElementById('csvPreviewBody').innerHTML =
+        '<tr><td colspan="4" style="text-align:center; color:var(--text-muted);">Selecciona un archivo CSV para generar la vista previa (Dry-Run).</td></tr>';
+    document.getElementById('csvImportModal').style.display = 'flex';
+}
+
+function downloadCsvTemplate() {
+    const headers = ['folio_oficial', ...CSV_ALLOWED_FIELDS];
+    const sample = [
+        'MM27OFF-RUN-MMO1063',
+        'MARTIN', 'AGUIRRE', 'VELA', 'MARTIN AGUIRRE VELA',
+        'AUVM900101HGTXXX01', '1990-01-01', '36', 'Masculino', 'Varonil',
+        'correo@ejemplo.com', '4451234567', '10K Recreativa', 'Libre', 'M',
+        'Amateur', 'México', 'Guanajuato', 'Guanajuato',
+        'O+', 'ANA AGUIRRE', '4457654321',
+        'Ninguna', 'Ninguno', 'Sin observaciones',
+        '', '', '', 'Actualizado por CSV'
+    ];
+    const escapeCell = (v) => `"${String(v).replace(/"/g, '""')}"`;
+    const csvContent = '\uFEFF' + [headers.map(escapeCell).join(','), sample.map(escapeCell).join(',')].join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'Plantilla_Actualizacion_Corredores_Moroleon2027.csv';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+}
+
+function detectCsvDelimiter(text) {
+    const firstLine = (text.split(/\r?\n/)[0] || '');
+    const commas = (firstLine.match(/,/g) || []).length;
+    const semis = (firstLine.match(/;/g) || []).length;
+    return semis > commas ? ';' : ',';
+}
+
+function parseCsvText(rawText) {
+    const text = rawText.replace(/^\uFEFF/, '');
+    const delimiter = detectCsvDelimiter(text);
+    const rows = [];
+    let currentRow = [];
+    let currentVal = '';
+    let inQuotes = false;
+
+    for (let i = 0; i < text.length; i++) {
+        const ch = text[i];
+        const next = text[i + 1];
+
+        if (ch === '"') {
+            if (inQuotes && next === '"') {
+                currentVal += '"';
+                i++;
+            } else {
+                inQuotes = !inQuotes;
+            }
+        } else if (ch === delimiter && !inQuotes) {
+            currentRow.push(currentVal);
+            currentVal = '';
+        } else if ((ch === '\n' || ch === '\r') && !inQuotes) {
+            if (ch === '\r' && next === '\n') i++;
+            currentRow.push(currentVal);
+            if (currentRow.some(cell => cell.trim() !== '')) rows.push(currentRow);
+            currentRow = [];
+            currentVal = '';
+        } else {
+            currentVal += ch;
+        }
+    }
+    if (currentVal.length > 0 || currentRow.length > 0) {
+        currentRow.push(currentVal);
+        if (currentRow.some(cell => cell.trim() !== '')) rows.push(currentRow);
+    }
+
+    if (rows.length < 2) return { headers: [], records: [] };
+
+    const headers = rows[0].map(h => h.trim().toLowerCase());
+    const records = [];
+    for (let r = 1; r < rows.length; r++) {
+        const obj = {};
+        headers.forEach((h, idx) => {
+            if (h) obj[h] = (rows[r][idx] ?? '').trim();
+        });
+        records.push({ rowNumber: r + 1, data: obj });
+    }
+    return { headers, records };
+}
+
+function normalizeCsvValue(key, val, allowClear) {
+    if (val === undefined || val === null) return { action: 'skip' };
+    const trimmed = String(val).trim();
+    if (allowClear && trimmed === '__CLEAR__') return { action: 'set', value: null };
+    if (isInvalidValue(trimmed)) return { action: 'skip' };
+
+    if (key === 'email') {
+        const lower = trimmed.toLowerCase();
+        if (!lower.includes('@') || !lower.includes('.')) return { action: 'error', reason: 'Correo inválido' };
+        return { action: 'set', value: lower };
+    }
+    if (key === 'telefono' || key === 'contacto_telefono') {
+        const digits = trimmed.replace(/\D/g, '');
+        if (digits.length < 10) return { action: 'error', reason: `${key} debe tener al menos 10 dígitos` };
+        return { action: 'set', value: digits.slice(-10) };
+    }
+    if (key === 'curp') {
+        const upper = trimmed.toUpperCase();
+        if (upper.length !== 18) return { action: 'error', reason: 'CURP debe tener 18 caracteres' };
+        return { action: 'set', value: upper };
+    }
+    if (CSV_UPPER_FIELDS.has(key)) {
+        return { action: 'set', value: trimmed.toUpperCase() };
+    }
+    return { action: 'set', value: trimmed };
+}
+
+async function handleCsvFileSelected(event) {
+    const file = event.target.files && event.target.files[0];
+    if (!file) return;
+
+    const allowClear = document.getElementById('chkAllowClearToken').checked;
+    const rawText = await file.text();
+    const { headers, records } = parseCsvText(rawText);
+
+    if (!headers.includes('folio_oficial')) {
+        alert('El CSV debe incluir la columna obligatoria "folio_oficial".');
+        return;
+    }
+
+    const dbByFolio = new Map();
+    (cachedAuditData || []).forEach(item => {
+        const folio = (item.raw?.folio_oficial || '').trim().toUpperCase();
+        if (folio) dbByFolio.set(folio, item.raw);
+    });
+
+    const seenFolios = new Set();
+    csvPreparedPlan = [];
+
+    let readyCount = 0;
+    let noChangeCount = 0;
+    let errorCount = 0;
+
+    for (const rec of records) {
+        const folio = (rec.data.folio_oficial || '').trim().toUpperCase();
+        if (!folio) {
+            errorCount++;
+            csvPreparedPlan.push({ rowNumber: rec.rowNumber, folio: '(SIN FOLIO)', status: 'ERROR', reason: 'Falta folio_oficial', updates: {}, diffs: [] });
+            continue;
+        }
+        if (seenFolios.has(folio)) {
+            errorCount++;
+            csvPreparedPlan.push({ rowNumber: rec.rowNumber, folio, status: 'ERROR', reason: 'Folio duplicado en el CSV', updates: {}, diffs: [] });
+            continue;
+        }
+        seenFolios.add(folio);
+
+        const currentRow = dbByFolio.get(folio);
+        if (!currentRow) {
+            errorCount++;
+            csvPreparedPlan.push({ rowNumber: rec.rowNumber, folio, status: 'NOT_FOUND', reason: 'Folio no encontrado en Supabase', updates: {}, diffs: [] });
+            continue;
+        }
+
+        const updates = {};
+        const diffs = [];
+        let rowError = '';
+
+        for (const col of headers) {
+            if (col === 'folio_oficial' || !CSV_ALLOWED_FIELDS.includes(col)) continue;
+            const norm = normalizeCsvValue(col, rec.data[col], allowClear);
+            if (norm.action === 'error') {
+                rowError = norm.reason;
+                break;
+            }
+            if (norm.action === 'skip') continue;
+
+            const oldVal = currentRow[col] ?? '';
+            const newVal = norm.value ?? '';
+            if (String(oldVal).trim() !== String(newVal).trim()) {
+                updates[col] = norm.value;
+                diffs.push(`${col}: "${oldVal || '—'}" → "${newVal || '—'}"`);
+            }
+        }
+
+        if (rowError) {
+            errorCount++;
+            csvPreparedPlan.push({ rowNumber: rec.rowNumber, folio, status: 'ERROR', reason: rowError, updates: {}, diffs: [] });
+        } else if (Object.keys(updates).length === 0) {
+            noChangeCount++;
+            csvPreparedPlan.push({ rowNumber: rec.rowNumber, folio, status: 'NO_CHANGE', reason: 'Sin diferencias aplicables', updates: {}, diffs: [] });
+        } else {
+            updates.ultima_modificacion = new Date().toISOString();
+            readyCount++;
+            csvPreparedPlan.push({ rowNumber: rec.rowNumber, folio, status: 'READY', recordId: currentRow.id, reason: '', updates, diffs });
+        }
+    }
+
+    document.getElementById('csvImportSummary').style.display = 'grid';
+    document.getElementById('csvStTotal').innerText = records.length;
+    document.getElementById('csvStReady').innerText = readyCount;
+    document.getElementById('csvStNoChange').innerText = noChangeCount;
+    document.getElementById('csvStError').innerText = errorCount;
+
+    const tbody = document.getElementById('csvPreviewBody');
+    tbody.innerHTML = csvPreparedPlan.map(p => {
+        let badge = '<span class="badge badge-success">LISTO</span>';
+        let detail = p.diffs.join('<br>');
+        if (p.status === 'NO_CHANGE') {
+            badge = '<span class="badge" style="background:#e2e8f0;color:#334155;">SIN CAMBIOS</span>';
+            detail = `<span style="color:var(--text-muted);">${p.reason}</span>`;
+        } else if (p.status === 'NOT_FOUND') {
+            badge = '<span class="badge badge-warning">NO ENCONTRADO</span>';
+            detail = `<span style="color:var(--warning);">${p.reason}</span>`;
+        } else if (p.status === 'ERROR') {
+            badge = '<span class="badge badge-danger">ERROR</span>';
+            detail = `<span style="color:var(--danger);">${p.reason}</span>`;
+        }
+        return `<tr><td>${p.rowNumber}</td><td><strong>${p.folio}</strong></td><td>${badge}</td><td style="font-size:0.78rem;">${detail}</td></tr>`;
+    }).join('');
+
+    document.getElementById('btnApplyCsvImport').disabled = readyCount === 0;
+}
+
+async function applyCsvImportBatch() {
+    const readyItems = csvPreparedPlan.filter(p => p.status === 'READY');
+    if (readyItems.length === 0) return;
+
+    if (!confirm(`Se actualizarán ${readyItems.length} registros en Supabase por folio_oficial. ¿Deseas continuar?`)) return;
+
+    const btnApply = document.getElementById('btnApplyCsvImport');
+    btnApply.disabled = true;
+
+    const progressWrap = document.getElementById('csvProgressWrap');
+    const progressBar = document.getElementById('csvProgressBar');
+    const progressText = document.getElementById('csvProgressText');
+    progressWrap.style.display = 'block';
+
+    const batchSize = 25;
+    let updatedOk = 0;
+    let updatedErr = 0;
+    csvLastReportRows = [];
+
+    for (const item of csvPreparedPlan) {
+        if (item.status !== 'READY') {
+            csvLastReportRows.push({
+                folio_oficial: item.folio,
+                estado: item.status,
+                campos_actualizados: '',
+                motivo: item.reason
+            });
+        }
+    }
+
+    for (let i = 0; i < readyItems.length; i += batchSize) {
+        const chunk = readyItems.slice(i, i + batchSize);
+        const results = await Promise.all(chunk.map(async (item) => {
+            const { error } = await dbClient
+                .from('corredores')
+                .update(item.updates)
+                .eq('id', item.recordId);
+            return { item, error };
+        }));
+
+        for (const res of results) {
+            if (res.error) {
+                updatedErr++;
+                csvLastReportRows.push({
+                    folio_oficial: res.item.folio,
+                    estado: 'ERROR_DB',
+                    campos_actualizados: Object.keys(res.item.updates).join(' | '),
+                    motivo: res.error.message
+                });
+            } else {
+                updatedOk++;
+                csvLastReportRows.push({
+                    folio_oficial: res.item.folio,
+                    estado: 'ACTUALIZADO',
+                    campos_actualizados: Object.keys(res.item.updates).filter(k => k !== 'ultima_modificacion').join(' | '),
+                    motivo: 'OK'
+                });
+            }
+        }
+
+        const done = Math.min(i + batchSize, readyItems.length);
+        const pct = Math.round((done / readyItems.length) * 100);
+        progressBar.style.width = `${pct}%`;
+        progressText.innerText = `Procesando lotes: ${done} / ${readyItems.length} (${pct}%)`;
+    }
+
+    document.getElementById('btnDownloadImportReport').style.display = 'inline-flex';
+    alert(`Importación finalizada. Actualizados: ${updatedOk} | Errores: ${updatedErr}`);
+    await fetchAndAuditRegistros();
+}
+
+function downloadCsvImportReport() {
+    if (!csvLastReportRows.length) return;
+    const escapeCell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const headers = ['folio_oficial', 'estado', 'campos_actualizados', 'motivo'];
+    const lines = [headers.map(escapeCell).join(',')];
+    for (const r of csvLastReportRows) {
+        lines.push([r.folio_oficial, r.estado, r.campos_actualizados, r.motivo].map(escapeCell).join(','));
+    }
+    const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Reporte_Importacion_CSV_${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+}
+
+</script>
 
     <style>
         :root {
@@ -322,6 +667,12 @@
 
     <!-- Botones de Exportación -->
     <div style="display: flex; gap: 8px;">
+        <button class="btn-action" style="background-color: #0284c7;" onclick="downloadCsvTemplate()">
+            📄 Plantilla CSV
+        </button>
+        <button class="btn-action" style="background-color: #7c3aed;" onclick="openCsvImportModal()">
+            📥 Importar CSV por Folio
+        </button>
         <button class="btn-action" style="background-color: #16a34a;" onclick="exportAuditToCSV()">
             📊 Descargar Excel / CSV
         </button>
@@ -370,6 +721,84 @@
             <div style="display: flex; gap: 6px;">
                 <button class="btn-action" style="background-color: var(--primary-blue);" onclick="copyMessageText()">📋 Copiar Texto</button>
                 <button class="btn-close" onclick="closeModal('msgModal')">Cerrar</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+
+<!-- MODAL IMPORTACIÓN MASIVA CSV POR FOLIO -->
+<div class="modal" id="csvImportModal">
+    <div class="modal-content" style="max-width: 920px; max-height: 90vh; overflow-y: auto;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+            <h3 style="color: var(--primary);">📥 Actualización Masiva por CSV (Anclada a folio_oficial)</h3>
+            <button class="btn-close" onclick="closeModal('csvImportModal')">✖</button>
+        </div>
+
+        <p style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 12px;">
+            Sube un archivo <strong>.csv</strong> con los encabezados de <code>offlineregister</code> / <code>corredores</code>.
+            Regla anti-destrucción activa: celdas vacías, <code>X</code>, <code>N/A</code>, <code>PENDIENTE</code> o guiones <strong>no</strong> sobrescriben datos válidos existentes.
+        </p>
+
+        <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; background: #f8fafc; padding: 12px; border-radius: 8px; border: 1px solid var(--border-color);">
+            <input type="file" id="csvFileInput" accept=".csv,text/csv" onchange="handleCsvFileSelected(event)" style="flex: 1; min-width: 240px;">
+            <label style="font-size: 0.8rem; display: flex; align-items: center; gap: 6px; cursor: pointer;">
+                <input type="checkbox" id="chkAllowClearToken">
+                Permitir <code>__CLEAR__</code> para vaciar un campo
+            </label>
+        </div>
+
+        <div id="csvImportSummary" style="display: none; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 14px;">
+            <div class="metric-card" style="padding: 10px;">
+                <div class="metric-title">Filas Leídas</div>
+                <div class="metric-value" id="csvStTotal" style="font-size: 1.3rem;">0</div>
+            </div>
+            <div class="metric-card" style="padding: 10px;">
+                <div class="metric-title">Listas p/ Actualizar</div>
+                <div class="metric-value" id="csvStReady" style="font-size: 1.3rem; color: var(--success);">0</div>
+            </div>
+            <div class="metric-card" style="padding: 10px;">
+                <div class="metric-title">Sin Cambios</div>
+                <div class="metric-value" id="csvStNoChange" style="font-size: 1.3rem; color: var(--text-muted);">0</div>
+            </div>
+            <div class="metric-card" style="padding: 10px;">
+                <div class="metric-title">No Encontrados / Error</div>
+                <div class="metric-value" id="csvStError" style="font-size: 1.3rem; color: var(--danger);">0</div>
+            </div>
+        </div>
+
+        <div id="csvProgressWrap" style="display: none; margin-bottom: 12px;">
+            <div style="font-size: 0.8rem; font-weight: 700; margin-bottom: 4px;" id="csvProgressText">Procesando lotes...</div>
+            <div class="progress-bar-container">
+                <div class="progress-bar-fill" id="csvProgressBar" style="width: 0%; background-color: var(--primary-blue);"></div>
+            </div>
+        </div>
+
+        <div class="table-responsive" style="max-height: 320px; overflow-y: auto; margin-bottom: 16px;">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Fila</th>
+                        <th>Folio Oficial</th>
+                        <th>Estado</th>
+                        <th>Cambios Detectados (Antes → Después)</th>
+                    </tr>
+                </thead>
+                <tbody id="csvPreviewBody">
+                    <tr><td colspan="4" style="text-align:center; color:var(--text-muted);">Selecciona un archivo CSV para generar la vista previa (Dry-Run).</td></tr>
+                </tbody>
+            </table>
+        </div>
+
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+            <button class="btn-action" id="btnDownloadImportReport" style="background-color: #475569; display: none;" onclick="downloadCsvImportReport()">
+                📑 Descargar Reporte CSV
+            </button>
+            <div style="display: flex; gap: 8px; margin-left: auto;">
+                <button class="btn-close" onclick="closeModal('csvImportModal')">Cancelar</button>
+                <button class="btn-action" id="btnApplyCsvImport" style="background-color: #16a34a; padding: 10px 16px;" onclick="applyCsvImportBatch()" disabled>
+                    ✅ Aplicar Actualizaciones en Supabase
+                </button>
             </div>
         </div>
     </div>
@@ -727,6 +1156,8 @@ function closeModal(modalId) {
 // Cierre al hacer clic fuera del contenido del modal (Overlay)
 window.addEventListener('click', function(event) {
     const msgModal = document.getElementById('msgModal');
+    const csvImportModal = document.getElementById('csvImportModal');
+    if (event.target === csvImportModal) { closeModal('csvImportModal'); }
     if (event.target === msgModal) {
         closeModal('msgModal');
     }
