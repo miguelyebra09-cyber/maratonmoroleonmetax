@@ -825,74 +825,58 @@ function exportAuditToCSV() {
     return;
   }
 
-  // Escapa comillas dobles y limpia saltos de línea para que Excel no rompa columnas
   const escapeCell = (val) => {
     if (val === null || val === undefined) return '""';
     const str = String(val).replace(/"/g, '""').replace(/\r?\n|\r/g, ' ');
     return `"${str}"`;
   };
 
-  // Calcula el máximo de campos faltantes en un registro para crear columnas dinámicas
-  let maxMissingFields = 0;
-  cachedAuditData.forEach(item => {
-    const missing = Array.isArray(item.missingFields) ? item.missingFields : [];
-    if (missing.length > maxMissingFields) {
-      maxMissingFields = missing.length;
-    }
-  });
-
-  // Encabezados base + una columna por cada campo faltante
+  // Encabezados homologados con corredores / offlineregister para re-importación directa
+  const fieldKeys = MASTER_FORM_FIELDS.map(f => f.key);
   const headers = [
-    "Folio Oficial",
-    "Nombre Completo",
-    "CURP",
-    "Teléfono",
-    "Correo Electrónico",
-    "Distancia",
-    "Categoría",
-    "Talla Playera",
-    "% Integridad",
-    "Estatus Expediente",
-    "Documentos Pendientes"
+    "folio_oficial",
+    "nombre",
+    "primer_apellido",
+    "nombre_completo",
+    ...fieldKeys,
+    "porcentaje_integridad",
+    "estatus_expediente",
+    "foto_url",
+    "doc1_url",
+    "doc2_url",
+    "documentos_pendientes",
+    "campos_faltantes_resumen",
+    "comentarios"
   ];
 
-  for (let i = 1; i <= maxMissingFields; i++) {
-    headers.push(`Campo Faltante ${i}`);
-  }
-
-  // Exporta la totalidad de cachedAuditData (los 62 registros), sin aplicar filtros de búsqueda
   const rows = cachedAuditData.map(item => {
     const r = item.raw || {};
     const missing = Array.isArray(item.missingFields) ? item.missingFields : [];
     const docs = Array.isArray(item.missingDocs) ? item.missingDocs : [];
-    const nombre = r.nombre_completo || `${r.nombre || ''} ${r.primer_apellido || ''} ${r.segundo_apellido || ''}`.trim();
+    const nombreCompleto = r.nombre_completo || `${r.nombre || ''} ${r.primer_apellido || ''} ${r.segundo_apellido || ''}`.trim();
     const estatus = item.isComplete
       ? 'COMPLETO 100%'
       : (missing.length > 0 ? 'DATOS INCOMPLETOS' : 'DOCS PENDIENTES');
 
     const rowCells = [
       r.folio_oficial || '',
-      nombre,
-      r.curp || '',
-      r.telefono || '',
-      r.email || '',
-      r.distancia || '',
-      r.categoria || '',
-      r.talla_playera || '',
+      r.nombre || '',
+      r.primer_apellido || '',
+      nombreCompleto,
+      ...fieldKeys.map(k => r[k] ?? ''),
       `${item.percentage ?? 0}%`,
       estatus,
-      docs.join(' | ')
+      r.foto_url || '',
+      r.doc1_url || '',
+      r.doc2_url || '',
+      docs.join(' | '),
+      missing.join(' | '),
+      r.comentarios || ''
     ];
-
-    // Un campo faltante por celda
-    for (let i = 0; i < maxMissingFields; i++) {
-      rowCells.push(missing[i] || '');
-    }
 
     return rowCells.map(escapeCell).join(',');
   });
 
-  // Ensamblar CSV con BOM (\uFEFF) para forzar lectura correcta de acentos en Excel
   const csvContent = "\uFEFF" + [headers.map(escapeCell).join(','), ...rows].join('\n');
   const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
