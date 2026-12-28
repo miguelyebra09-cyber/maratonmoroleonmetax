@@ -358,6 +358,22 @@
     const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJwY2V2Ynh6cGZneW9iZWhnanRoIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODYzMDA3MDQsImV4cCI6MjEwMTg3NjcwNH0.hECuSvVKVehKZjZ9jMqwHM1xspD2l1kS3G9X1jfHIuk';
     const GOOGLE_DRIVE_WEBHOOK_URL = 'https://script.google.com/macros/s/AKfycbz9z7DO_lQyQ3F9KOJX2_7F2ts6cvBvLl1HWKk6KHfcNQ-9heDu2IB6LUPO7StDBG1V/exec';
 
+  const camposSugeridos = [
+  { key: 'nombre', label: 'Nombre(s)', type: 'text', required: true },
+  { key: 'primer_apellido', label: 'Primer Apellido', type: 'text', required: true },
+  { key: 'segundo_apellido', label: 'Segundo Apellido', type: 'text' },
+  { key: 'curp', label: 'CURP (18 caracteres)', type: 'text', minLength: 18, maxLength: 18, required: true },
+  { key: 'fecha_nacimiento', label: 'Fecha de Nacimiento', type: 'date', required: true },
+  { key: 'sexo', label: 'Sexo', type: 'select', options: ['H', 'M'], required: true },
+  { key: 'email', label: 'Correo Electrónico', type: 'email', required: true },
+  { key: 'telefono', label: 'Teléfono Celular (10 dígitos)', type: 'text', minLength: 10, maxLength: 10, required: true },
+  { key: 'distancia', label: 'Distancia', type: 'select', options: ['5K', '10K', '21K', '42K'], required: true },
+  { key: 'categoria', label: 'Categoría', type: 'text', required: true },
+  { key: 'talla_playera', label: 'Talla de Playera', type: 'select', options: ['CH', 'M', 'G', 'EG'], required: true },
+  { key: 'contacto_nombre', label: 'Nombre Contacto de Emergencia', type: 'text', required: true },
+  { key: 'contacto_telefono', label: 'Teléfono Contacto de Emergencia', type: 'text', minLength: 10, maxLength: 10, required: true },
+];
+
  async function uploadToGoogleDrive(file, folio, tipoDoc) {
     if (!file) return null;
 
@@ -460,13 +476,11 @@
             const { error } = await dbClient.from('corredores').update(updates).eq('id', currentCorredor.id);
             if (error) throw error;
 
-            alert('¡Información guardada e historial actualizado con éxito!');
-            window.location.reload();
-
-        } catch(err) {
-
-        } catch(err) {
-            alert('Error durante el proceso de guardado: ' + err.message);
+   alert('¡Información guardada e historial actualizado con éxito!');
+window.location.reload();
+} catch (err) {
+    alert('Error durante el proceso de guardado: ' + err.message);
+}
         } finally {
             if (btn) {
                 btn.disabled = false;
