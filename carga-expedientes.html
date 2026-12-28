@@ -358,26 +358,32 @@
     const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJwY2V2Ynh6cGZneW9iZWhnanRoIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODYzMDA3MDQsImV4cCI6MjEwMTg3NjcwNH0.hECuSvVKVehKZjZ9jMqwHM1xspD2l1kS3G9X1jfHIuk';
     const GOOGLE_DRIVE_WEBHOOK_URL = 'https://script.google.com/macros/s/AKfycbz9z7DO_lQyQ3F9KOJX2_7F2ts6cvBvLl1HWKk6KHfcNQ-9heDu2IB6LUPO7StDBG1V/exec';
 
-  const camposSugeridos = [
-  { key: 'nombre', label: 'Nombre(s)', type: 'text', required: true },
-  { key: 'primer_apellido', label: 'Primer Apellido', type: 'text', required: true },
-  { key: 'segundo_apellido', label: 'Segundo Apellido', type: 'text' },
-  { key: 'curp', label: 'CURP (18 caracteres)', type: 'text', minLength: 18, maxLength: 18, required: true },
-  { key: 'fecha_nacimiento', label: 'Fecha de Nacimiento', type: 'date', required: true },
-  { key: 'genero', label: 'Género', type: 'select', options: ['Masculino', 'Femenino'], required: true },
-  { key: 'email', label: 'Correo Electrónico', type: 'email', required: true },
-  { key: 'telefono', label: 'Teléfono Celular (10 dígitos)', type: 'text', minLength: 10, maxLength: 10, required: true },
-  { key: 'distancia', label: 'Distancia', type: 'select', options: ['5K Recreativa', '10K Recreativa', '21K Medio Maratón', '42K Maratón'], required: true },
-  { key: 'categoria', label: 'Categoría', type: 'text', required: true },
-  { key: 'talla_playera', label: 'Talla de Playera', type: 'select', options: ['XS', 'S', 'M', 'L', 'XL'], required: true },
-  { key: 'perfil_corredor', label: 'Perfil del Corredor', type: 'select', options: ['Recreativo', 'Amateur', 'Intermedio', 'Semiprofesional', 'Profesional'], required: true },
-  { key: 'contacto_nombre', label: 'Nombre Contacto de Emergencia', type: 'text', required: true },
-  { key: 'contacto_telefono', label: 'Teléfono Contacto de Emergencia', type: 'text', minLength: 10, maxLength: 10, required: true },
-  { key: 'alergias', label: 'Alergias Conocidas', type: 'text' },
-  { key: 'padecimientos', label: 'Padecimientos Crónicos', type: 'text' },
-  { key: 'situaciones_extra', label: 'Situaciones Extraoficiales', type: 'textarea' }
-];
-
+    const SHARED_EXPEDIENTE_FIELDS = [
+        { key: 'nombre', label: 'Nombre(s)', type: 'text', required: true },
+        { key: 'primer_apellido', label: 'Primer Apellido', type: 'text', required: true },
+        { key: 'segundo_apellido', label: 'Segundo Apellido', type: 'text' },
+        { key: 'curp', label: 'CURP (18 caracteres)', type: 'text', minLength: 18, maxLength: 18, required: true },
+        { key: 'fecha_nacimiento', label: 'Fecha de Nacimiento', type: 'date', required: true },
+        { key: 'edad', label: 'Edad', type: 'text' },
+        { key: 'genero', label: 'Género', type: 'select', options: ['Masculino', 'Femenino'], required: true },
+        { key: 'rama', label: 'Rama de Competencia', type: 'text' },
+        { key: 'email', label: 'Correo Electrónico', type: 'email', required: true },
+        { key: 'telefono', label: 'Teléfono Celular (10 dígitos)', type: 'tel', minLength: 10, maxLength: 10, required: true },
+        { key: 'distancia', label: 'Distancia de Carrera', type: 'select', options: ['5K Recreativa', '10K Recreativa', '21K Medio Maratón', '42K Maratón'], required: true },
+        { key: 'categoria', label: 'Categoría', type: 'text', required: true },
+        { key: 'talla_playera', label: 'Talla de Playera', type: 'select', options: ['XS', 'S', 'M', 'L', 'XL'], required: true },
+        { key: 'perfil_corredor', label: 'Perfil del Corredor', type: 'select', options: ['Recreativo', 'Amateur', 'Intermedio', 'Semiprofesional', 'Profesional'], required: true },
+        { key: 'pais_residencia', label: 'País de Residencia', type: 'text' },
+        { key: 'estado_residencia', label: 'Estado de Residencia', type: 'text' },
+        { key: 'entidad_origen', label: 'Entidad de Origen', type: 'text' },
+        { key: 'tipo_sangre', label: 'Tipo de Sangre', type: 'select', options: ['O+', 'O-', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-'], required: true },
+        { key: 'contacto_nombre', label: 'Nombre Contacto de Emergencia', type: 'text', required: true },
+        { key: 'contacto_telefono', label: 'Teléfono Contacto de Emergencia', type: 'tel', minLength: 10, maxLength: 10, required: true },
+        { key: 'alergias', label: 'Alergias Conocidas', type: 'text' },
+        { key: 'padecimientos', label: 'Padecimientos Crónicos', type: 'text' },
+        { key: 'situaciones_extra', label: 'Situaciones Extraoficiales', type: 'textarea' }
+    ];
+  const camposSugeridos = SHARED_EXPEDIENTE_FIELDS;
 
  async function uploadToGoogleDrive(file, folio, tipoDoc) {
     if (!file) return null;
@@ -510,29 +516,32 @@
         if (folioUrl) document.getElementById('authFolio').value = folioUrl.trim().toUpperCase();
     });
 
-   function isMissing(val) {
-    if (val === undefined || val === null) return true;
-    const clean = String(val).trim().toUpperCase();
-    
-    return (
-        clean === '' || 
-        clean === 'X' || 
-        clean === '-' || 
-        clean === 'NO' || 
-        clean === 'N/A' || 
-        clean === 'NA' ||
-        clean === 'NO ESPECIFICA' ||
-        clean === 'SIN ESPECIFICAR' ||
-        clean === 'PENDIENTE' ||
-        clean.includes('NO MENCION') || 
-        clean.includes('NO PROPORCION') || 
-        clean.includes('NO INDIC') || 
-        clean.includes('NO DEFINI') || 
-        clean.includes('-----------')
-    );
-}
+    function isInvalidValue(val) {
+        if (val === undefined || val === null) return true;
+        const clean = String(val).trim().toUpperCase();
+        return (
+            clean === '' ||
+            clean === 'X' ||
+            clean === '-' ||
+            clean === 'NO' ||
+            clean === 'N/A' ||
+            clean === 'NA' ||
+            clean === 'NO ESPECIFICA' ||
+            clean === 'SIN ESPECIFICAR' ||
+            clean === 'PENDIENTE' ||
+            clean === 'NO DEFINIÓ' ||
+            clean === 'NO DEFINIO' ||
+            clean === 'NO DEFINIDO' ||
+            clean.includes('NO MENCION') ||
+            clean.includes('NO PROPORCION') ||
+            clean.includes('NO INDIC') ||
+            clean.includes('NO DEFINI') ||
+            clean.includes('-----------')
+        );
+    }
+    const isMissing = isInvalidValue;
 
-    // AUTENTICACIÓN ESCALONADA DE ATLETA Y REGISTRO DE HUELLA DE SISTEMA
+        // AUTENTICACIÓN ESCALONADA DE ATLETA Y REGISTRO DE HUELLA DE SISTEMA
     async function handleAuthentication(e) {
         e.preventDefault();
         const folio = document.getElementById('authFolio').value.trim().toUpperCase();
@@ -860,11 +869,13 @@
 
     function getCamposFaltantesList(c) {
         const faltantes = [];
-        if (isMissing(c.curp)) faltantes.push('CURP Incompleta o con "X"');
-        if (isMissing(c.segundo_apellido)) faltantes.push('Segundo Apellido Faltante');
-        if (isMissing(c.email) || !c.email.includes('@')) faltantes.push('Correo Electrónico');
-        if (isMissing(c.distancia)) faltantes.push('Distancia de Carrera');
-        if (isMissing(c.contacto_nombre) || isMissing(c.contacto_telefono)) faltantes.push('Datos de Emergencia');
+        SHARED_EXPEDIENTE_FIELDS.forEach(field => {
+            const val = c[field.key];
+            const tooShort = field.minLength && String(val || '').trim().length < field.minLength;
+            if (isInvalidValue(val) || tooShort) {
+                faltantes.push(tooShort ? `${field.label} Incompleto` : field.label);
+            }
+        });
         return faltantes;
     }
 
@@ -883,14 +894,16 @@
             const hasIne = !isMissing(c.doc1_url);
             const hasCarta = !isMissing(c.doc2_url);
 
-            const totalItems = 3 + 3;
+            const totalItems = SHARED_EXPEDIENTE_FIELDS.length + 3;
             let itemsOk = 0;
+            SHARED_EXPEDIENTE_FIELDS.forEach(field => {
+                const val = c[field.key];
+                const tooShort = field.minLength && String(val || '').trim().length < field.minLength;
+                if (!isInvalidValue(val) && !tooShort) itemsOk++;
+            });
             if (hasFoto) itemsOk++;
             if (hasIne) itemsOk++;
             if (hasCarta) itemsOk++;
-            if (!isMissing(c.curp)) itemsOk++;
-            if (!isMissing(c.email) && c.email.includes('@')) itemsOk++;
-            if (!isMissing(c.contacto_nombre)) itemsOk++;
 
             const pct = Math.round((itemsOk / totalItems) * 100);
             
