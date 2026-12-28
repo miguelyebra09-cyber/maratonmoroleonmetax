@@ -440,7 +440,7 @@
             const folio = currentCorredor.folio_oficial || currentCorredor.id;
 
             // Bucle universal que barre TODOS los campos del Diccionario Maestro automáticamente
-            MASTER_FORM_FIELDS.forEach(field => {
+            camposSugeridos.forEach(field => {
                 const el = document.getElementById(`inp_${field.key}`);
                 if (el && el.value !== null && el.value !== undefined) {
                     const val = String(el.value).trim();
@@ -476,11 +476,10 @@
             const { error } = await dbClient.from('corredores').update(updates).eq('id', currentCorredor.id);
             if (error) throw error;
 
-   alert('¡Información guardada e historial actualizado con éxito!');
-window.location.reload();
-} catch (err) {
-    alert('Error durante el proceso de guardado: ' + err.message);
-}
+            alert('¡Información guardada e historial actualizado con éxito!');
+            window.location.reload();
+        } catch (err) {
+            alert('Error durante el proceso de guardado: ' + err.message);
         } finally {
             if (btn) {
                 btn.disabled = false;
@@ -698,7 +697,7 @@ window.location.reload();
     let pendingDocs = 0;
 
     // Recorrido dinámico universal de TODOS los campos faltantes según el Diccionario Maestro
-    MASTER_FORM_FIELDS.forEach(field => {
+    camposSugeridos.forEach(field => {
         const val = c[field.key];
         const isInvalid = isMissing(val) || (field.minLength && String(val).trim().length < field.minLength);
 
