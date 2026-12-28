@@ -364,15 +364,20 @@
   { key: 'segundo_apellido', label: 'Segundo Apellido', type: 'text' },
   { key: 'curp', label: 'CURP (18 caracteres)', type: 'text', minLength: 18, maxLength: 18, required: true },
   { key: 'fecha_nacimiento', label: 'Fecha de Nacimiento', type: 'date', required: true },
-  { key: 'sexo', label: 'Sexo', type: 'select', options: ['H', 'M'], required: true },
+  { key: 'genero', label: 'Género', type: 'select', options: ['Masculino', 'Femenino'], required: true },
   { key: 'email', label: 'Correo Electrónico', type: 'email', required: true },
   { key: 'telefono', label: 'Teléfono Celular (10 dígitos)', type: 'text', minLength: 10, maxLength: 10, required: true },
-  { key: 'distancia', label: 'Distancia', type: 'select', options: ['5K', '10K', '21K', '42K'], required: true },
+  { key: 'distancia', label: 'Distancia', type: 'select', options: ['5K Recreativa', '10K Recreativa', '21K Medio Maratón', '42K Maratón'], required: true },
   { key: 'categoria', label: 'Categoría', type: 'text', required: true },
-  { key: 'talla_playera', label: 'Talla de Playera', type: 'select', options: ['CH', 'M', 'G', 'EG'], required: true },
+  { key: 'talla_playera', label: 'Talla de Playera', type: 'select', options: ['XS', 'S', 'M', 'L', 'XL'], required: true },
+  { key: 'perfil_corredor', label: 'Perfil del Corredor', type: 'select', options: ['Recreativo', 'Amateur', 'Intermedio', 'Semiprofesional', 'Profesional'], required: true },
   { key: 'contacto_nombre', label: 'Nombre Contacto de Emergencia', type: 'text', required: true },
   { key: 'contacto_telefono', label: 'Teléfono Contacto de Emergencia', type: 'text', minLength: 10, maxLength: 10, required: true },
+  { key: 'alergias', label: 'Alergias Conocidas', type: 'text' },
+  { key: 'padecimientos', label: 'Padecimientos Crónicos', type: 'text' },
+  { key: 'situaciones_extra', label: 'Situaciones Extraoficiales', type: 'textarea' }
 ];
+
 
  async function uploadToGoogleDrive(file, folio, tipoDoc) {
     if (!file) return null;
