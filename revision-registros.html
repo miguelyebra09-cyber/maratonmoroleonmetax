@@ -535,31 +535,34 @@
 
 <script>
 
-// DICCIONARIO MAESTRO UNIVERSAL DE CAMPOS
-    const MASTER_FORM_FIELDS = [
-        { key: 'curp', label: 'CURP', type: 'text', minLength: 18 },
+// DICCIONARIO MAESTRO HOMOLOGADO (AUDITORÍA + PORTAL)
+    const SHARED_EXPEDIENTE_FIELDS = [
+        { key: 'nombre', label: 'Nombre(s)', type: 'text', required: true },
+        { key: 'primer_apellido', label: 'Primer Apellido', type: 'text', required: true },
         { key: 'segundo_apellido', label: 'Segundo Apellido', type: 'text' },
-        { key: 'email', label: 'Correo Electrónico', type: 'email' },
-        { key: 'telefono', label: 'Teléfono Celular', type: 'tel', minLength: 10 },
-        { key: 'distancia', label: 'Distancia de Carrera', type: 'select' },
-        { key: 'categoria', label: 'Categoría', type: 'select' },
-        { key: 'talla_playera', label: 'Talla de Playera', type: 'select' },
-        { key: 'perfil_corredor', label: 'Perfil del Corredor', type: 'select' },
+        { key: 'curp', label: 'CURP (18 caracteres)', type: 'text', minLength: 18, maxLength: 18, required: true },
+        { key: 'fecha_nacimiento', label: 'Fecha de Nacimiento', type: 'date', required: true },
+        { key: 'edad', label: 'Edad', type: 'text' },
+        { key: 'genero', label: 'Género', type: 'select', options: ['Masculino', 'Femenino'], required: true },
+        { key: 'rama', label: 'Rama de Competencia', type: 'text' },
+        { key: 'email', label: 'Correo Electrónico', type: 'email', required: true },
+        { key: 'telefono', label: 'Teléfono Celular (10 dígitos)', type: 'tel', minLength: 10, maxLength: 10, required: true },
+        { key: 'distancia', label: 'Distancia de Carrera', type: 'select', options: ['5K Recreativa', '10K Recreativa', '21K Medio Maratón', '42K Maratón'], required: true },
+        { key: 'categoria', label: 'Categoría', type: 'text', required: true },
+        { key: 'talla_playera', label: 'Talla de Playera', type: 'select', options: ['XS', 'S', 'M', 'L', 'XL'], required: true },
+        { key: 'perfil_corredor', label: 'Perfil del Corredor', type: 'select', options: ['Recreativo', 'Amateur', 'Intermedio', 'Semiprofesional', 'Profesional'], required: true },
         { key: 'pais_residencia', label: 'País de Residencia', type: 'text' },
         { key: 'estado_residencia', label: 'Estado de Residencia', type: 'text' },
-        { key: 'edad', label: 'Edad', type: 'text' },
-        { key: 'fecha_nacimiento', label: 'Fecha de Nacimiento', type: 'date' },
-        { key: 'genero', label: 'Género', type: 'text' },
         { key: 'entidad_origen', label: 'Entidad de Origen', type: 'text' },
-        { key: 'rama', label: 'Rama de Competencia', type: 'text' },
-        { key: 'tipo_sangre', label: 'Tipo de Sangre', type: 'select' },
-        { key: 'contacto_nombre', label: 'Contacto de Emergencia (Nombre)', type: 'text' },
-        { key: 'contacto_telefono', label: 'Contacto de Emergencia (Teléfono)', type: 'tel', minLength: 10 },
+        { key: 'tipo_sangre', label: 'Tipo de Sangre', type: 'select', options: ['O+', 'O-', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-'], required: true },
+        { key: 'contacto_nombre', label: 'Nombre Contacto de Emergencia', type: 'text', required: true },
+        { key: 'contacto_telefono', label: 'Teléfono Contacto de Emergencia', type: 'tel', minLength: 10, maxLength: 10, required: true },
         { key: 'alergias', label: 'Alergias Conocidas', type: 'text' },
         { key: 'padecimientos', label: 'Padecimientos Crónicos', type: 'text' },
         { key: 'situaciones_extra', label: 'Situaciones Extraoficiales', type: 'textarea' }
     ];
-    
+    const MASTER_FORM_FIELDS = SHARED_EXPEDIENTE_FIELDS;
+
     const SUPABASE_URL = 'https://rpcevbxzpfgyobehgjth.supabase.co';
     const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJwY2V2Ynh6cGZneW9iZWhnanRoIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODYzMDA3MDQsImV4cCI6MjEwMTg3NjcwNH0.hECuSvVKVehKZjZ9jMqwHM1xspD2l1kS3G9X1jfHIuk';
     
@@ -598,33 +601,29 @@
     // Auxiliar para detectar valores vacíos o con expresiones de "No mencionó" / "X"
  // Auxiliar estricta unificada para detectar valores vacíos, nulos o con la cadena por defecto
 // Criterio estricto unificado para Auditoría y Portal del Atleta
-function isInvalidValue(val) {
-    if (val === undefined || val === null) return true;
-    const clean = String(val).trim().toUpperCase();
-    
-    if (
-        clean === '' || 
-        clean === 'X' || 
-        clean === '-' || 
-        clean === 'NO' || 
-        clean === 'N/A' || 
-        clean === 'NA' ||
-        clean === 'NO ESPECIFICA' ||
-        clean === 'SIN ESPECIFICAR' ||
-        clean === 'PENDIENTE' ||
-        clean === 'NO DEFINIÓ' ||
-        clean === 'NO DEFINIO' ||
-        clean === 'NO DEFINIDO' ||
-        clean.includes('NO MENCION') || 
-        clean.includes('NO PROPORCION') || 
-        clean.includes('NO INDIC') || 
-        clean.includes('NO DEFINI') || 
-        clean.includes('-----------')
-    ) {
-        return true;
+    function isInvalidValue(val) {
+        if (val === undefined || val === null) return true;
+        const clean = String(val).trim().toUpperCase();
+        return (
+            clean === '' ||
+            clean === 'X' ||
+            clean === '-' ||
+            clean === 'NO' ||
+            clean === 'N/A' ||
+            clean === 'NA' ||
+            clean === 'NO ESPECIFICA' ||
+            clean === 'SIN ESPECIFICAR' ||
+            clean === 'PENDIENTE' ||
+            clean === 'NO DEFINIÓ' ||
+            clean === 'NO DEFINIO' ||
+            clean === 'NO DEFINIDO' ||
+            clean.includes('NO MENCION') ||
+            clean.includes('NO PROPORCION') ||
+            clean.includes('NO INDIC') ||
+            clean.includes('NO DEFINI') ||
+            clean.includes('-----------')
+        );
     }
-    return false;
-}
 
     // Regla Estricta de Auditoría
     // Regla Estricta de Auditoría
