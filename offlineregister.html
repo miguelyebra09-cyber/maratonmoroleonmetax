@@ -960,7 +960,7 @@
                 </div>
                 <div class="form-group">
                     <label>Fecha de Nacimiento</label>
-                    <input type="text" id="edit_fechaNacimiento">
+                    <input type="date" id="edit_fechaNacimiento">
                 </div>
                 <div class="form-group">
                     <label>Género</label>
@@ -1344,26 +1344,90 @@
     const fechaRegEl = document.getElementById('fechaRegistro');
     if (fechaRegEl) fechaRegEl.value = formattedFecha;
 
-    // Folio automático
+    // Folio automático sincronizado con Supabase + RPC + respaldo en localStorage
+    const FOLIO_PREFIX = 'MM27OFF-RUN-MMO';
+    const FOLIO_MIN_FALLBACK = 1026;
     let offlineCounter = 1061;
-    try {
-        const storedCounter = localStorage.getItem('metaX_offline_counter');
-        if (storedCounter) {
-            let val = parseInt(storedCounter, 10);
-            offlineCounter = (isNaN(val) || val < 1026) ? 1026 : val;
+
+    function readStoredCounter() {
+        try {
+            const storedCounter = localStorage.getItem('metaX_offline_counter');
+            const parsed = parseInt(storedCounter, 10);
+            return Number.isNaN(parsed) ? FOLIO_MIN_FALLBACK : Math.max(parsed, FOLIO_MIN_FALLBACK);
+        } catch (e) {
+            console.warn('localStorage no disponible:', e);
+            return FOLIO_MIN_FALLBACK;
         }
-    } catch (e) {
-        console.warn('localStorage no disponible:', e);
+    }
+
+    function getCurrentFolio() {
+        return `${FOLIO_PREFIX}${offlineCounter}`;
     }
 
     function updateFolio() {
-        const folioCode = `MM27OFF-RUN-MMO${offlineCounter}`;
+        const folioCode = getCurrentFolio();
         const folioDisplay = document.getElementById('nextFolioDisplay');
         if (folioDisplay) folioDisplay.innerText = folioCode;
+
         const submitBtn = document.getElementById('submitBtn');
-        if (submitBtn) submitBtn.innerText = `Confirmar Pago en Efectivo y Generar Folio Oficial (${folioCode})`;
+        if (submitBtn && !submitBtn.disabled) {
+            submitBtn.innerText = `Confirmar Pago en Efectivo y Generar Folio Oficial (${folioCode})`;
+        }
     }
-    updateFolio();
+
+    async function syncOfflineCounterFromSupabase() {
+        offlineCounter = readStoredCounter();
+        updateFolio();
+
+        if (!dbClient) return;
+
+        try {
+            const { data, error } = await dbClient
+                .from('corredores')
+                .select('folio_oficial')
+                .like('folio_oficial', `${FOLIO_PREFIX}%`);
+
+            if (error) throw error;
+
+            let maxNum = offlineCounter - 1;
+            (data || []).forEach(row => {
+                const match = (row.folio_oficial || '').match(/(\d+)$/);
+                if (match) {
+                    const num = parseInt(match[1], 10);
+                    if (!Number.isNaN(num) && num > maxNum) maxNum = num;
+                }
+            });
+
+            offlineCounter = Math.max(offlineCounter, maxNum + 1);
+            try {
+                localStorage.setItem('metaX_offline_counter', String(offlineCounter));
+            } catch (e) {
+                console.warn(e);
+            }
+            updateFolio();
+        } catch (err) {
+            console.warn('No se pudo sincronizar folio con Supabase, usando respaldo local:', err);
+        }
+    }
+
+    async function getNextFolioFromServerOrFallback() {
+        if (dbClient) {
+            try {
+                const { data: rpcFolio, error: rpcError } = await dbClient.rpc('generar_folio_offline');
+                if (!rpcError && rpcFolio) {
+                    return String(rpcFolio).trim();
+                }
+                if (rpcError) {
+                    console.warn('RPC generar_folio_offline falló, usando respaldo local:', rpcError);
+                }
+            } catch (err) {
+                console.warn('Error invocando RPC generar_folio_offline, usando respaldo local:', err);
+            }
+        }
+        return getCurrentFolio();
+    }
+
+    syncOfflineCounterFromSupabase();
 
     // Catálogo RENAPO
     const estadosCURP = {
@@ -1379,11 +1443,17 @@
     };
 
     // Validación CURP
+    const CURP_REGEX = /^[A-Z]{4}\d{6}[HM][A-Z]{5}[A-Z0-9]\d$/;
     const curpInput = document.getElementById('curp');
     if (curpInput) {
         curpInput.addEventListener('input', function(e) {
             try {
-                let val = (e.target.value || '').toUpperCase();
+                const start = e.target.selectionStart;
+                let val = (e.target.value || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 18);
+                if (e.target.value !== val) {
+                    e.target.value = val;
+                    if (typeof start === 'number') e.target.setSelectionRange(start, start);
+                }
                 
                 if (val.length >= 10) {
                     let aa = val.substring(4, 6);
@@ -1510,7 +1580,12 @@
 
             try {
                 if (!dbClient) throw new Error('Cliente Supabase no disponible.');
-                const folio = `MM27OFF-RUN-MMO${offlineCounter}`;
+                const curpLimpia = (getSafeValue('curp') || '').toUpperCase().trim();
+                if (!CURP_REGEX.test(curpLimpia)) {
+                    alert('La CURP no tiene un formato válido de 18 caracteres.');
+                    return;
+                }
+                let folio = await getNextFolioFromServerOrFallback();
 
                 const fotoUrl = await uploadFileToDrive('fotoFile', folio, 'FOTO') || '';
                 const pagoUrl = await uploadFileToDrive('pagoFile', folio, 'PAGO') || '';
@@ -1565,8 +1640,22 @@ const registrationData = {
     estatus_pago: 'Completado',
     fecha_registro: new Date().toISOString()
 };
-                const { data, error } = await dbClient.from('corredores').insert([registrationData]);
-                if (error) throw error;
+                let insertError = null;
+                for (let intento = 0; intento < 3; intento++) {
+                    registrationData.folio_oficial = folio;
+                    const { error } = await dbClient.from('corredores').insert([registrationData]);
+                    if (!error) {
+                        insertError = null;
+                        break;
+                    }
+                    insertError = error;
+                    if (error.code !== '23505') break;
+
+                    const retryFolio = await getNextFolioFromServerOrFallback();
+                    if (!retryFolio || retryFolio === folio) break;
+                    folio = retryFolio;
+                }
+                if (insertError) throw insertError;
 
                 const updateLabel = (id, val) => {
                     const label = document.getElementById(id);
@@ -1584,9 +1673,19 @@ const registrationData = {
                 updateLabel('lblOperador', registrationData.operador_nombre);
                 updateLabel('lblComentarios', registrationData.comentarios);
 
-                offlineCounter++;
+                const savedMatch = (folio || '').match(/(\d+)$/);
+                if (savedMatch) {
+                    const savedNum = parseInt(savedMatch[1], 10);
+                    if (!Number.isNaN(savedNum)) {
+                        offlineCounter = Math.max(offlineCounter + 1, savedNum + 1);
+                    } else {
+                        offlineCounter++;
+                    }
+                } else {
+                    offlineCounter++;
+                }
                 try {
-                    localStorage.setItem('metaX_offline_counter', offlineCounter);
+                    localStorage.setItem('metaX_offline_counter', String(offlineCounter));
                 } catch (e) { console.warn(e); }
 
                 const modal = document.getElementById('ticketModal');
@@ -1807,7 +1906,12 @@ const registrationData = {
         document.getElementById('edit_paisResidencia').value = registro.pais_residencia || '';
         document.getElementById('edit_estadoResidencia').value = registro.estado_residencia || '';
         document.getElementById('edit_edad').value = registro.edad || '';
-        document.getElementById('edit_fechaNacimiento').value = registro.fecha_nacimiento || '';
+        const rawFn = (registro.fecha_nacimiento || '').trim();
+        const isoMatch = rawFn.match(/^(\d{4}-\d{2}-\d{2})/);
+        const mxMatch = rawFn.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+        document.getElementById('edit_fechaNacimiento').value = isoMatch
+            ? isoMatch[1]
+            : (mxMatch ? `${mxMatch[3]}-${mxMatch[2]}-${mxMatch[1]}` : '');
         document.getElementById('edit_genero').value = registro.genero || '';
         document.getElementById('edit_entidadOrigen').value = registro.entidad_origen || '';
         document.getElementById('edit_rama').value = registro.rama || '';
@@ -1858,7 +1962,9 @@ const registrationData = {
             btnSave.innerText = '⏳ Guardando...';
 
             try {
+                if (!dbClient) throw new Error('Cliente Supabase no disponible.');
                 const id = document.getElementById('edit_id').value;
+                if (!id) throw new Error('No se encontró el ID del registro a editar.');
                 const folio = document.getElementById('edit_folio').value || 'REGISTRO';
 
                 const newFotoUrl  = await uploadFileToDrive('editFotoFile', folio, 'FOTO');
