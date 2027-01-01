@@ -455,9 +455,9 @@
                     <input type="text" id="fechaRegistro" readonly>
                 </div>
                 
-                <div class="form-group">
-                    <label>CURP *</label>
-                    <input type="text" id="curp" required maxlength="18" placeholder="Ingresa tu CURP" style="text-transform: uppercase;">
+               <div class="form-group">
+                <label>CURP (o "X" si no cuenta con ella)</label>
+                <input type="text" id="curp" maxlength="18" placeholder="Ingresa tu CURP de 18 dígitos o X" style="text-transform: uppercase;">
                 </div>
 
                 <div class="form-group">
@@ -1581,11 +1581,23 @@
 
             try {
                 if (!dbClient) throw new Error('Cliente Supabase no disponible.');
-                const curpLimpia = (getSafeValue('curp') || '').toUpperCase().trim();
-                if (!CURP_REGEX.test(curpLimpia)) {
-                    alert('La CURP no tiene un formato válido de 18 caracteres.');
-                    return;
-                }
+                let curpLimpia = (getSafeValue('curp') || '').toUpperCase().trim();
+
+            // Primer filtro: verificar si cumple con los 18 caracteres oficiales
+            if (curpLimpia === '' || !CURP_REGEX.test(curpLimpia)) {
+            // Si ya escribió "X", avanza directo; si no, avisa y pide confirmar
+        if (curpLimpia !== 'X') {
+        const continuar = confirm(
+            'La CURP no tiene un formato válido de 18 caracteres.\n\n' +
+            '¿Deseas continuar de todos modos? El campo se guardará como "X".'
+        );
+        if (!continuar) {
+            return; // Detiene el envío para que pueda corregirla
+        }
+    }
+    curpLimpia = 'X';
+}
+                
                 let folio = await getNextFolioFromServerOrFallback();
 
                 const fotoUrl = await uploadFileToDrive('fotoFile', folio, 'FOTO') || '';
@@ -1597,9 +1609,10 @@
                 const padecimientosSelected = Array.from(document.querySelectorAll('input[name="padecimientos"]:checked')).map(cb => cb.value);
 
                // Asegurar que los campos opcionales que lleguen vacíos de WhatsApp se guarden con la cadena estándar
-const registrationData = {
+
+   const registrationData = {
     folio_oficial: folio,
-    curp: getSafeValue('curp').toUpperCase() || 'X',
+    curp: curpLimpia,
     nombre: getSafeValue('nombre'),
     primer_apellido: getSafeValue('primerApellido'),
     segundo_apellido: getSafeValue('segundoApellido') || 'No especifica',
